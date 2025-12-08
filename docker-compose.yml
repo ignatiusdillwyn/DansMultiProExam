@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # PostgreSQL Database
   postgres:
@@ -13,6 +11,58 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
+  # Kafka dengan Zookeeper (menggunakan confluentinc)
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: myapp-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - app-network
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: myapp-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "9093:9093"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 3
+    networks:
+      - app-network
+
+  # Kafka UI (optional)
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: myapp-kafka-ui
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+    depends_on:
+      - kafka
     networks:
       - app-network
 
@@ -20,35 +70,45 @@ services:
   backend:
     build:
       context: ./backend
-      target: development
+      dockerfile: Dockerfile
     container_name: myapp-backend
     ports:
       - "3001:3001"
-      - "9229:9229"  # For debugging
     environment:
-      DATABASE_URL: "postgresql://postgres:Ultraman2!@localhost:5432/postgres?schema=dans_multi_pro"
+      DATABASE_URL: "postgresql://postgres:Ultraman2!@postgres:5432/postgres?schema=dans_multi_pro"
+      KAFKA_BROKERS: "kafka:9092"
       NODE_ENV: development
+      CHOKIDAR_USEPOLLING: "true"
+      WATCHPACK_POLLING: "true"
     volumes:
       - ./backend:/usr/src/app
       - /usr/src/app/node_modules
     depends_on:
       - postgres
+      - kafka
     networks:
       - app-network
-    command: npm run start:dev
+    command: >
+      sh -c "
+      echo 'Installing dependencies...' &&
+      npm ci &&
+      echo 'Generating Prisma Client...' &&
+      npx prisma generate &&
+      echo 'Starting NestJS...' &&
+      npm run start:dev
+      "
 
   # Next.js Frontend
   frontend:
     build:
       context: ./frontend
-      target: development
+      dockerfile: Dockerfile
     container_name: myapp-frontend
     ports:
       - "3000:3000"
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:3001
       NODE_ENV: development
-      NODE_VERSION: 20
     volumes:
       - ./frontend:/app
       - /app/node_modules
@@ -58,20 +118,6 @@ services:
     networks:
       - app-network
     command: npm run dev
-
-  # PGAdmin (Optional)
-  pgadmin:
-    image: dpage/pgadmin4
-    container_name: myapp-pgadmin
-    environment:
-      PGADMIN_DEFAULT_EMAIL: admin@admin.com
-      PGADMIN_DEFAULT_PASSWORD: admin
-    ports:
-      - "5050:80"
-    depends_on:
-      - postgres
-    networks:
-      - app-network
 
 volumes:
   postgres_data:

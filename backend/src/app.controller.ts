@@ -8,10 +8,50 @@ import {
   HttpStatus
 } from '@nestjs/common';
 import { AppService } from './app.service';
+import { PrismaService } from './prisma.service';
 
 @Controller('leads')
 export class AppController {
-  constructor(private readonly appService: AppService) { }
+  constructor(private readonly appService: AppService, private prisma: PrismaService) { }
+  
+  // @Get('tables')
+  // async getTables() {
+  //   try {
+  //     const allTables = await this.prisma.$queryRaw`
+  //       SELECT 
+  //         schemaname,
+  //         tablename,
+  //         tableowner
+  //       FROM pg_tables 
+  //       WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+  //       ORDER BY schemaname, tablename
+  //     `;
+
+  //     // const dansTables = await this.prisma.$queryRaw`
+  //     //   SELECT 
+  //     //     tablename,
+  //     //     (SELECT COUNT(*) FROM "dans_multi_pro"."Lead") as lead_count
+  //     //   FROM pg_tables 
+  //     //   WHERE schemaname = 'dans_multi_pro'
+  //     //   ORDER BY tablename
+  //     // `;
+
+  //     return {
+  //       status: 200,
+  //       data: {
+  //         all_tables: allTables,
+  //         // dans_multi_pro_tables: dansTables,
+  //       },
+  //       message: 'Database tables retrieved successfully',
+  //     };
+  //   } catch (error) {
+  //     return {
+  //       status: 500,
+  //       error: error.message,
+  //       message: 'Failed to retrieve tables',
+  //     };
+  //   }
+  // }
 
   @Get('getLeads')
   async getAllLeads() {
