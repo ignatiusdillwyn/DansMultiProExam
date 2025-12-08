@@ -9,49 +9,15 @@ import {
 } from '@nestjs/common';
 import { AppService } from './app.service';
 import { PrismaService } from './prisma.service';
+import { HttpService } from '@nestjs/axios';
+import { catchError, firstValueFrom } from 'rxjs';
 
 @Controller('leads')
 export class AppController {
-  constructor(private readonly appService: AppService, private prisma: PrismaService) { }
-  
-  // @Get('tables')
-  // async getTables() {
-  //   try {
-  //     const allTables = await this.prisma.$queryRaw`
-  //       SELECT 
-  //         schemaname,
-  //         tablename,
-  //         tableowner
-  //       FROM pg_tables 
-  //       WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
-  //       ORDER BY schemaname, tablename
-  //     `;
-
-  //     // const dansTables = await this.prisma.$queryRaw`
-  //     //   SELECT 
-  //     //     tablename,
-  //     //     (SELECT COUNT(*) FROM "dans_multi_pro"."Lead") as lead_count
-  //     //   FROM pg_tables 
-  //     //   WHERE schemaname = 'dans_multi_pro'
-  //     //   ORDER BY tablename
-  //     // `;
-
-  //     return {
-  //       status: 200,
-  //       data: {
-  //         all_tables: allTables,
-  //         // dans_multi_pro_tables: dansTables,
-  //       },
-  //       message: 'Database tables retrieved successfully',
-  //     };
-  //   } catch (error) {
-  //     return {
-  //       status: 500,
-  //       error: error.message,
-  //       message: 'Failed to retrieve tables',
-  //     };
-  //   }
-  // }
+  constructor(
+    private readonly appService: AppService, 
+    private readonly httpService: HttpService,
+  ) { }
 
   @Get('getLeads')
   async getAllLeads() {
@@ -103,6 +69,48 @@ export class AppController {
       }
       throw new HttpException(
         'Failed to create lead',
+        HttpStatus.INTERNAL_SERVER_ERROR
+      );
+    }
+  }
+
+  @Post('checkWord')
+  async checkWordSentiment(
+    @Body()
+    body: {
+      text: string;
+    }
+  ) {
+    try {
+      console.log('Check Word');
+
+       const requestData = {
+        text: body.text,
+      };
+
+      const response = await firstValueFrom(
+        this.httpService.post('http://localhost:5000/analyze', requestData)
+          .pipe(
+            catchError((error) => {
+              console.error('Error calling external API:', error.response?.data || error.message);
+              throw new HttpException(
+                'Failed to analyze text',
+                HttpStatus.BAD_GATEWAY
+              );
+            })
+          )
+      );
+
+      const analysisResult = response.data;
+
+      return {
+        status: 200,
+        data: analysisResult,
+        message: 'Analysis completed successfully'
+      };
+    } catch (error) {
+      throw new HttpException(
+        'Failed to retrieve leads',
         HttpStatus.INTERNAL_SERVER_ERROR
       );
     }
